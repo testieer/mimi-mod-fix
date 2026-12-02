@@ -79,7 +79,8 @@ public class NoteFilterWidget extends BaseWidget {
         MidiNbtDataUtils.setFilterOct(midiStack, filterNoteOctave.byteValue());
     }
     
-	protected Boolean invalidFilterNote() {
-		return Integer.valueOf(filterNoteOctave*12+filterNoteLetter) > Byte.MAX_VALUE;
-	}
+    protected Boolean invalidFilterNote() {
+        // Account for MIDI note 0 being C-1 when validating displayed octave filters.
+        return Integer.valueOf((filterNoteOctave + 1) * 12 + filterNoteLetter) > Byte.MAX_VALUE;
+    }
 }
