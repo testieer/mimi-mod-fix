@@ -80,6 +80,7 @@ public class NoteFilterWidget extends BaseWidget {
     }
     
 	protected Boolean invalidFilterNote() {
-		return Integer.valueOf(filterNoteOctave*12+filterNoteLetter) > Byte.MAX_VALUE;
+		// Account for MIDI note 0 being C-1 when validating displayed octave filters.
+		return Integer.valueOf((filterNoteOctave + 1) * 12 + filterNoteLetter) > Byte.MAX_VALUE;
 	}
 }
