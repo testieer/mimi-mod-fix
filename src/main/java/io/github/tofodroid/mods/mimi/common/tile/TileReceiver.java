@@ -3,8 +3,6 @@ package io.github.tofodroid.mods.mimi.common.tile;
 import java.util.List;
 import java.util.UUID;
 
-import io.github.tofodroid.mods.mimi.common.MIMIMod;
-import io.github.tofodroid.mods.mimi.common.block.AConfigurableMidiPowerSourceBlock;
 import io.github.tofodroid.mods.mimi.common.api.event.broadcast.BroadcastConsumerInventoryHolder;
 import io.github.tofodroid.mods.mimi.common.api.event.broadcast.BroadcastEvent;
 import io.github.tofodroid.mods.mimi.common.api.event.broadcast.IBroadcastConsumer;
@@ -12,7 +10,6 @@ import io.github.tofodroid.mods.mimi.server.events.broadcast.BroadcastManager;
 import io.github.tofodroid.mods.mimi.util.MidiNbtDataUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -21,7 +18,6 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
 
     protected UUID linkedId;
     protected List<Byte> enabledChannelsList;
-    private boolean d1PowerCheckPending = false;
 
     public TileReceiver(BlockPos pos, BlockState state) {
         super(ModTiles.RECEIVER, pos, state);
@@ -114,27 +110,6 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
     }
 
     @Override
-    public void consumeEvent(BroadcastEvent message) {
-        // Temporary D1 diagnostic: report whether the event reaches this Receiver,
-        // passes its note filter, and falls within the broadcast range.
-        boolean shouldHandle = this.willHandleEvent(message);
-        boolean inRange = this.isEventInRange(message);
-
-        if(message.note != null && message.note.byteValue() == 26) {
-            MIMIMod.LOGGER.info("[MIMI D1 DEBUG] Receiver consumeEvent: type=" + message.type
-                + ", channel=" + message.channel + ", velocity=" + message.velocity
-                + ", shouldHandle=" + shouldHandle + ", inRange=" + inRange
-                + ", filterNote=" + this.filterNote + ", filterOctMin=" + this.filterOctMin
-                + ", filterOctMax=" + this.filterOctMax + ", invert=" + this.invertFilterNoteOct
-                + ", linkedId=" + this.linkedId);
-        }
-
-        if(shouldHandle && inRange) {
-            this.doHandleEvent(message);
-        }
-    }
-
-    @Override
     public void doHandleEvent(BroadcastEvent message) {
         switch(message.type) {
             case NOTE_ON:
@@ -147,29 +122,6 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
                 this.onReset(message.channel, null, message.eventTime);
                 break;
             default: break;
-        }
-    }
-
-    @Override
-    public void onNoteOn(Byte channel, Byte note, Byte velocity, Byte instrumentId, Long noteTime) {
-        super.onNoteOn(channel, note, velocity, instrumentId, noteTime);
-        if(note != null && note.byteValue() == 26) {
-            this.d1PowerCheckPending = true;
-            MIMIMod.LOGGER.info("[MIMI D1 DEBUG] Receiver onNoteOn: channel=" + channel
-                + ", velocity=" + velocity + ", noteHeld=" + this.noteHeld
-                + ", heldNotes=" + this.heldNotes.size());
-        }
-    }
-
-    @Override
-    protected void execServerTick(ServerLevel world, BlockPos pos, BlockState state) {
-        super.execServerTick(world, pos, state);
-        if(this.d1PowerCheckPending) {
-            MIMIMod.LOGGER.info("[MIMI D1 DEBUG] Receiver tick after D1 Note-On: power="
-                + this.getBlockState().getValue(AConfigurableMidiPowerSourceBlock.POWER)
-                + ", noteHeld=" + this.noteHeld + ", heldNotes=" + this.heldNotes.size()
-                + ", triggerHeld=" + this.triggerHeld);
-            this.d1PowerCheckPending = false;
         }
     }
 
