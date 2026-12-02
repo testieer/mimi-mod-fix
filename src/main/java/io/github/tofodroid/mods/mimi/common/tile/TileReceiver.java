@@ -16,20 +16,16 @@ import net.minecraft.world.level.block.state.BlockState;
 public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IBroadcastConsumer {
     public static final String REGISTRY_NAME = "receiver";
 
-    // Receiver-only remap: incoming A0 starts the sequence, then each following
-    // chromatic MIDI note advances through the available A/A# piano keys.
-    // After A#7, the sequence wraps back to A0.
+    // Receiver-only remap for an 88-key MIDI input.
+    // Destination sequence is A0, A1, ... A7, A#0, A#1, ... A#7.
+    // Each distinct incoming semitone advances one destination; enharmonic
+    // spellings (for example B#0 and C1) are the same MIDI note and therefore
+    // share the same destination. After A#7, the sequence wraps to A0.
     private static final int FIRST_PIANO_MIDI_NOTE = 21; // A0
     private static final int LAST_PIANO_MIDI_NOTE = 108; // C8
     private static final int[] RECEIVER_NOTE_MAP = {
-        21,  // A0
-        33, 34, // A1, A#1
-        45, 46, // A2, A#2
-        57, 58, // A3, A#3
-        69, 70, // A4, A#4
-        81, 82, // A5, A#5
-        93, 94, // A6, A#6
-        105, 106 // A7, A#7
+        21, 33, 45, 57, 69, 81, 93, 105, // A0 through A7
+        22, 34, 46, 58, 70, 82, 94, 106  // A#0 through A#7
     };
 
     /**
