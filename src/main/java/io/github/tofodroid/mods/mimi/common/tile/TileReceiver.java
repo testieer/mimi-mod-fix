@@ -16,6 +16,35 @@ import net.minecraft.world.level.block.state.BlockState;
 public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IBroadcastConsumer {
     public static final String REGISTRY_NAME = "receiver";
 
+    // Receiver-only remap: incoming A0 starts the sequence, then each following
+    // chromatic MIDI note advances through the available A/A# piano keys.
+    // After A#7, the sequence wraps back to A0.
+    private static final int FIRST_PIANO_MIDI_NOTE = 21; // A0
+    private static final int LAST_PIANO_MIDI_NOTE = 108; // C8
+    private static final int[] RECEIVER_NOTE_MAP = {
+        21,  // A0
+        33, 34, // A1, A#1
+        45, 46, // A2, A#2
+        57, 58, // A3, A#3
+        69, 70, // A4, A#4
+        81, 82, // A5, A#5
+        93, 94, // A6, A#6
+        105, 106 // A7, A#7
+    };
+
+    /**
+     * Maps an incoming 88-key piano note to the receiver's A/A# key sequence.
+     * Notes outside the standard 88-key range are left unchanged.
+     */
+    private static Byte mapIncomingPianoNote(Byte note) {
+        if(note == null || note < FIRST_PIANO_MIDI_NOTE || note > LAST_PIANO_MIDI_NOTE) {
+            return note;
+        }
+
+        int sequenceIndex = (note - FIRST_PIANO_MIDI_NOTE) % RECEIVER_NOTE_MAP.length;
+        return Integer.valueOf(RECEIVER_NOTE_MAP[sequenceIndex]).byteValue();
+    }
+
     protected UUID linkedId;
     protected List<Byte> enabledChannelsList;
 
@@ -127,11 +156,16 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
 
     @Override
     public Boolean willHandleEvent(BroadcastEvent message) {
+        // Apply the remap only to filter matching. The original MIDI note is
+        // still passed to onNoteOn/onNoteOff so simultaneous source notes that
+        // share a mapped piano key remain independently tracked.
+        Byte receiverNote = mapIncomingPianoNote(message.note);
+
         switch(message.type) {
             case NOTE_ON:
-                return (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, message.note));
+                return (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, receiverNote));
             case NOTE_OFF:
-                return this.isHeld() && (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, message.note));
+                return this.isHeld() && (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, receiverNote));
             case RESET:
                 return this.isHeld();
             default:
