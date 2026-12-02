@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import javax.sound.midi.Sequence;
 import javax.sound.midi.ShortMessage;
 
+import io.github.tofodroid.mods.mimi.common.MIMIMod;
 import io.github.tofodroid.mods.mimi.common.api.event.MidiEventType;
 import io.github.tofodroid.mods.mimi.common.api.event.broadcast.BroadcastEvent;
 import io.github.tofodroid.mods.mimi.common.midi.BasicMidiInfo;
@@ -35,7 +36,20 @@ public abstract class ATransmitterBroadcastProducer extends AServerBroadcastProd
     }
 
     public void handleMidiMessage(ShortMessage message) {
+        if(message.getData1() == 26 && (message.getCommand() == ShortMessage.NOTE_ON || message.getCommand() == ShortMessage.NOTE_OFF)) {
+            MIMIMod.LOGGER.info("[MIMI D1 DEBUG] Transmitter received raw MIDI: command=" + message.getCommand()
+                + ", channel=" + message.getChannel() + ", note=" + message.getData1()
+                + ", velocity=" + message.getData2());
+        }
+
         BroadcastEvent event = BroadcastEvent.fromShortMessage(message, getOwnerId(), getBroadcastDimension(), getBroadcastPos(), getBroadcastRange());
+
+        if(event != null && event.note != null && event.note.byteValue() == 26) {
+            MIMIMod.LOGGER.info("[MIMI D1 DEBUG] Transmitter created broadcast: type=" + event.type
+                + ", channel=" + event.channel + ", note=" + event.note + ", velocity=" + event.velocity
+                + ", range=" + event.range + ", owner=" + event.senderId);
+        }
+
         this.broadcast(event.type == MidiEventType.PITCH_BEND ? event.withExtData(this.midiHandler.getPitchBendRange(message.getChannel())) : event);
     }
 
