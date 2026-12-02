@@ -157,12 +157,17 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
 
     @Override
     public void doHandleEvent(BroadcastEvent message) {
+        // Use the same remapped note for held-note tracking as for filtering.
+        // The 88-key mapping is one-to-one, so every NOTE_OFF releases the
+        // exact remapped NOTE_ON without collisions.
+        Byte receiverNote = mapIncomingPianoNote(message.note);
+
         switch(message.type) {
             case NOTE_ON:
-                this.onNoteOn(message.channel, message.note, message.velocity, null, message.eventTime);
+                this.onNoteOn(message.channel, receiverNote, message.velocity, null, message.eventTime);
                 break;
             case NOTE_OFF:
-                this.onNoteOff(message.channel, message.note, message.velocity, null, message.eventTime);
+                this.onNoteOff(message.channel, receiverNote, message.velocity, null, message.eventTime);
                 break;
             case RESET:
                 this.onReset(message.channel, null, message.eventTime);
@@ -173,9 +178,7 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
 
     @Override
     public Boolean willHandleEvent(BroadcastEvent message) {
-        // Apply the remap only to filter matching. The original MIDI note is
-        // still passed to onNoteOn/onNoteOff so simultaneous source notes that
-        // share a mapped piano key remain independently tracked.
+        // Match filters against the same remapped note used by doHandleEvent.
         Byte receiverNote = mapIncomingPianoNote(message.note);
 
         switch(message.type) {
