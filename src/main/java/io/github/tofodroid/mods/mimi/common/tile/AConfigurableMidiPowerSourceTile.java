@@ -34,6 +34,9 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
     // note-ons that arrive before the next Minecraft block-entity tick.
     protected Queue<Byte> pendingNoteStartVelocities = new ArrayDeque<>();
     protected Integer noteStartPulseTicksRemaining = 0;
+    // A repeated same-pitch note can arrive less than one server tick after
+    // its Note Off. Force a one-tick low edge so redstone instruments retrigger.
+    protected Integer noteRetriggerOffTicksRemaining = 0;
     protected Integer offCounter = 0;
 
     // Config data
@@ -78,23 +81,30 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
         this.clearNotes();
         this.pendingNoteStartVelocities.clear();
         this.noteStartPulseTicksRemaining = 0;
+        this.noteRetriggerOffTicksRemaining = 0;
     }
 
     @Override
     public void execServerTick(ServerLevel world, BlockPos pos, BlockState state) {
         if(this.isBlockValid()) {
             if(this.triggerHeld) {
-                Boolean shouldBePowered = this.noteHeld;
-
-                if(shouldBePowered) {
-                    this.setPower(this.velocityToPower(this.heldVelocity));
+                if(this.noteRetriggerOffTicksRemaining > 0) {
+                    this.setPower(0);
+                    this.noteRetriggerOffTicksRemaining--;
                     this.offCounter = 0;
-                } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
-                    if(this.offCounter >= (this.holdTicks-1)) {
+                } else {
+                    Boolean shouldBePowered = this.noteHeld;
+
+                    if(shouldBePowered) {
+                        this.setPower(this.velocityToPower(this.heldVelocity));
                         this.offCounter = 0;
-                        this.setPower(0);
-                    } else {
-                        this.offCounter++;
+                    } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
+                        if(this.offCounter >= (this.holdTicks-1)) {
+                            this.offCounter = 0;
+                            this.setPower(0);
+                        } else {
+                            this.offCounter++;
+                        }
                     }
                 }
             } else {
@@ -257,7 +267,10 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
         this.heldNotes.put(noteId, Instant.now().toEpochMilli());
         this.heldVelocities.put(noteId, velocity);
         this.heldVelocity = velocity > this.heldVelocity ? velocity : this.heldVelocity;
-        this.notesToTurnOff.remove(noteId);
+        Boolean wasPendingNoteOff = this.notesToTurnOff.remove(noteId);
+        if(wasPendingNoteOff && this.heldNotes.size() == 1) {
+            this.noteRetriggerOffTicksRemaining = 1;
+        }
         this.noteHeld = true;
     }
 
