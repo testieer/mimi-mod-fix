@@ -131,7 +131,10 @@ public class TileReceiver extends AConfigurableMidiPowerSourceTile implements IB
             case NOTE_ON:
                 return (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, message.note));
             case NOTE_OFF:
-                return this.isHeld() && (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, message.note));
+                // noteHeld is updated during the block tick and can be stale
+                // when a Note Off arrives between ticks. Let the tile validate
+                // whether this note is currently held instead of dropping it here.
+                return this.triggerHeld && (message.note == null || MidiNbtDataUtils.isNoteFiltered(filterNote, filterOctMin, filterOctMax, invertFilterNoteOct, message.note));
             case RESET:
                 return this.isHeld();
             default:

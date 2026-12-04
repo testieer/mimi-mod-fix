@@ -1,9 +1,13 @@
 package io.github.tofodroid.mods.mimi.common.tile;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.HashSet;
+import java.util.Set;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -28,6 +32,16 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
     protected List<Integer> notesToTurnOff = new ArrayList<>();
     protected Byte heldVelocity = 0;
     protected Boolean noteHeld = false;
+    // Note Start attacks must be queued: a boolean can merge multiple MIDI
+    // note-ons that arrive before the next Minecraft block-entity tick.
+    protected Queue<Byte> pendingNoteStartVelocities = new ArrayDeque<>();
+    protected Integer noteStartPulseTicksRemaining = 0;
+    // Keep Note Off state across block-entity ticks so a matching Note On can
+    // still be recognized as a retrigger after tickNotes() clears its work list.
+    protected Set<Integer> noteOffsSinceLastOn = new HashSet<>();
+    // A repeated same-pitch note can arrive less than one server tick after
+    // its Note Off. Force a one-tick low edge so redstone instruments retrigger.
+    protected Integer noteRetriggerOffTicksRemaining = 0;
     protected Integer offCounter = 0;
 
     // Config data
@@ -70,26 +84,63 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
         this.holdTicks = MidiNbtDataUtils.getHoldTicks(getSourceStack());
         this.noteHeld = false;
         this.clearNotes();
+        this.pendingNoteStartVelocities.clear();
+        this.noteStartPulseTicksRemaining = 0;
+        this.noteOffsSinceLastOn.clear();
+        this.noteRetriggerOffTicksRemaining = 0;
     }
 
     @Override
     public void execServerTick(ServerLevel world, BlockPos pos, BlockState state) {
         if(this.isBlockValid()) {
-            Boolean shouldBePowered = this.noteHeld;
-
-            if(shouldBePowered) {
-                this.setPower(this.velocityToPower(this.heldVelocity));
-                this.offCounter = 0;
-            } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
-                if(this.offCounter >= (this.holdTicks-1)) {
-                    this.offCounter = 0;
+            if(this.triggerHeld) {
+                if(this.noteRetriggerOffTicksRemaining > 0) {
                     this.setPower(0);
+                    this.noteRetriggerOffTicksRemaining--;
+                    this.offCounter = 0;
                 } else {
-                    this.offCounter++;
+                    Boolean shouldBePowered = this.noteHeld;
+
+                    if(shouldBePowered) {
+                        this.setPower(this.velocityToPower(this.heldVelocity));
+                        this.offCounter = 0;
+                    } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
+                        if(this.offCounter >= (this.holdTicks-1)) {
+                            this.offCounter = 0;
+                            this.setPower(0);
+                        } else {
+                            this.offCounter++;
+                        }
+                    }
                 }
+            } else {
+                this.tickNoteStartPulses();
             }
             
             this.noteHeld = tickNotes();
+        }
+    }
+
+    /**
+     * Emit one distinct redstone pulse for every Note Start event received.
+     * Pulses are serialized so even bursts received within one Minecraft tick
+     * cannot collapse into a single rising edge.
+     */
+    protected void tickNoteStartPulses() {
+        if(this.noteStartPulseTicksRemaining > 0) {
+            this.noteStartPulseTicksRemaining--;
+            if(this.noteStartPulseTicksRemaining == 0) {
+                this.setPower(0);
+            }
+            return;
+        }
+
+        Byte velocity = this.pendingNoteStartVelocities.poll();
+        if(velocity != null) {
+            this.setPower(this.velocityToPower(velocity));
+            this.noteStartPulseTicksRemaining = Math.max(1, this.holdTicks.intValue());
+        } else if(this.isPowered()) {
+            this.setPower(0);
         }
     }
 
@@ -206,6 +257,8 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
         this.heldVelocities.clear();
         this.heldVelocity = 0;
         this.notesToTurnOff.clear();
+        this.noteOffsSinceLastOn.clear();
+        this.noteRetriggerOffTicksRemaining = 0;
     }
 
     protected Boolean hasNotesOn() {
@@ -213,18 +266,44 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
     }
     
     public void onNoteOn(@Nullable Byte channel, @Nonnull Byte note, @Nonnull Byte velocity, @Nullable Byte instrumentId, Long noteTime) {
+        if(!this.triggerHeld) {
+            this.pendingNoteStartVelocities.add(velocity);
+            return;
+        }
+
         Integer noteId = this.getUniqueNoteInt(getNoteGroupKey(channel, instrumentId), note);
+
+        // Check for other notes that are still held before replacing this note.
+        // Notes already awaiting Note Off do not prevent a same-pitch retrigger.
+        Boolean hasOtherHeldNotes = this.heldNotes.keySet().stream()
+            .anyMatch(heldNoteId -> !heldNoteId.equals(noteId) && !this.notesToTurnOff.contains(heldNoteId));
+
+        Boolean wasReleased = this.noteOffsSinceLastOn.remove(noteId);
+        this.notesToTurnOff.remove(noteId);
         this.heldNotes.put(noteId, Instant.now().toEpochMilli());
         this.heldVelocities.put(noteId, velocity);
-        this.heldVelocity = velocity > this.heldVelocity ? velocity : this.heldVelocity;
-        this.notesToTurnOff.remove(noteId);
+        this.heldVelocity = this.calcHeldVelocity();
+
+        // Only add a forced low tick if the output is still high. If a server
+        // tick already turned it off naturally, the existing low edge is enough.
+        if(wasReleased && !hasOtherHeldNotes && this.isPowered()) {
+            this.noteRetriggerOffTicksRemaining = Math.max(1, this.noteRetriggerOffTicksRemaining);
+        }
         this.noteHeld = true;
     }
 
     public void onNoteOff(@Nullable Byte channel, @Nonnull Byte note, @Nonnull Byte velocity, @Nullable Byte instrumentId, Long noteTime) {
-        if(this.triggerHeld && this.noteHeld) {
+        if(this.triggerHeld) {
             Integer noteId = this.getUniqueNoteInt(getNoteGroupKey(channel, instrumentId), note);
-            this.notesToTurnOff.add(noteId);
+
+            // Only record releases for notes that were actually started, but do
+            // not depend on noteHeld: that flag is updated by the block tick.
+            if(this.heldNotes.containsKey(noteId)) {
+                this.noteOffsSinceLastOn.add(noteId);
+                if(!this.notesToTurnOff.contains(noteId)) {
+                    this.notesToTurnOff.add(noteId);
+                }
+            }
         }
     }
 
@@ -235,6 +314,7 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
             if(groupKey == null || (channel != null && channel == BroadcastEvent.ALL_CHANNELS)) {
                 this.clearNotes();
             } else if(groupKey != null) {
+                this.noteOffsSinceLastOn.removeIf(noteId -> (noteId / 128) == groupKey);
                 for(Integer noteId : this.heldNotes.keySet()) {
                     if((noteId / 128) == groupKey) {
                         this.notesToTurnOff.add(noteId);

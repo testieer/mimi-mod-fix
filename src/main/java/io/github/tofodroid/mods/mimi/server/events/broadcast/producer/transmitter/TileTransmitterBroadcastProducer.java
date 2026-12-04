@@ -1,5 +1,6 @@
 package io.github.tofodroid.mods.mimi.server.events.broadcast.producer.transmitter;
 
+import io.github.tofodroid.mods.mimi.common.api.event.broadcast.BroadcastEvent;
 import io.github.tofodroid.mods.mimi.common.tile.TileTransmitter;
 import io.github.tofodroid.mods.mimi.server.ServerExecutorProxy;
 import io.github.tofodroid.mods.mimi.server.midi.playlist.TileTransmitterPlaylistHandler;
@@ -42,6 +43,9 @@ public class TileTransmitterBroadcastProducer extends ATransmitterBroadcastProdu
 
     @Override
     public Integer getBroadcastRange() {
-        return 16;
+        // Receivers are explicitly linked to this block transmitter by UUID.
+        // Do not silently drop notes when a large keyboard/receiver bank extends
+        // beyond the old 16-block radius.
+        return BroadcastEvent.INF_RANGE;
     }
 }

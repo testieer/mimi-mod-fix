@@ -346,7 +346,8 @@ public abstract class MidiNbtDataUtils {
 
         if(note != null) {
             Byte filterNoteLetter = Integer.valueOf(note % 12).byteValue();
-            Byte filterNoteOctave = Integer.valueOf(note / 12).byteValue();
+            // MIDI note 0 is C-1, so subtract one to use standard piano octave labels.
+            Byte filterNoteOctave = Integer.valueOf((note / 12) - 1).byteValue();
             result = noteLetterFromNum(filterNoteLetter) + filterNoteOctave;
         }
 

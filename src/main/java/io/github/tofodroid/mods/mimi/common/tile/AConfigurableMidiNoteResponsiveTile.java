@@ -89,8 +89,16 @@ public abstract class AConfigurableMidiNoteResponsiveTile extends AConfigurableM
 
         this.enabledChannels = MidiNbtDataUtils.getEnabledChannelsInt(this.getSourceStack());
         Byte filterOct = MidiNbtDataUtils.getFilterOct(this.getSourceStack());
-        this.filterOctMin = filterOct * 12;
-        this.filterOctMax = (filterOct+1) * 12;
+
+        // MIDI note 0 is C-1, so the standard MIDI octave labels are one
+        // lower than note / 12. Preserve -1 as the "all octaves" wildcard.
+        if(filterOct >= 0) {
+            this.filterOctMin = (filterOct + 1) * 12;
+            this.filterOctMax = (filterOct + 2) * 12;
+        } else {
+            this.filterOctMin = -1;
+            this.filterOctMax = -1;
+        }
         this.filterNote = MidiNbtDataUtils.getFilterNote(this.getSourceStack());
         this.filteredInstrument = MidiNbtDataUtils.getFilterInstrument(this.getSourceStack());
         this.invertFilterNoteOct = MidiNbtDataUtils.getInvertNoteOct(this.getSourceStack());
