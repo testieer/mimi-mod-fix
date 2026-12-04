@@ -1,9 +1,11 @@
 package io.github.tofodroid.mods.mimi.common.tile;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -28,6 +30,10 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
     protected List<Integer> notesToTurnOff = new ArrayList<>();
     protected Byte heldVelocity = 0;
     protected Boolean noteHeld = false;
+    // Note Start attacks must be queued: a boolean can merge multiple MIDI
+    // note-ons that arrive before the next Minecraft block-entity tick.
+    protected Queue<Byte> pendingNoteStartVelocities = new ArrayDeque<>();
+    protected Integer noteStartPulseTicksRemaining = 0;
     protected Integer offCounter = 0;
 
     // Config data
@@ -70,26 +76,55 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
         this.holdTicks = MidiNbtDataUtils.getHoldTicks(getSourceStack());
         this.noteHeld = false;
         this.clearNotes();
+        this.pendingNoteStartVelocities.clear();
+        this.noteStartPulseTicksRemaining = 0;
     }
 
     @Override
     public void execServerTick(ServerLevel world, BlockPos pos, BlockState state) {
         if(this.isBlockValid()) {
-            Boolean shouldBePowered = this.noteHeld;
+            if(this.triggerHeld) {
+                Boolean shouldBePowered = this.noteHeld;
 
-            if(shouldBePowered) {
-                this.setPower(this.velocityToPower(this.heldVelocity));
-                this.offCounter = 0;
-            } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
-                if(this.offCounter >= (this.holdTicks-1)) {
+                if(shouldBePowered) {
+                    this.setPower(this.velocityToPower(this.heldVelocity));
                     this.offCounter = 0;
-                    this.setPower(0);
-                } else {
-                    this.offCounter++;
+                } else if(state.getValue(AConfigurableMidiPowerSourceBlock.POWER) > 0) {
+                    if(this.offCounter >= (this.holdTicks-1)) {
+                        this.offCounter = 0;
+                        this.setPower(0);
+                    } else {
+                        this.offCounter++;
+                    }
                 }
+            } else {
+                this.tickNoteStartPulses();
             }
             
             this.noteHeld = tickNotes();
+        }
+    }
+
+    /**
+     * Emit one distinct redstone pulse for every Note Start event received.
+     * Pulses are serialized so even bursts received within one Minecraft tick
+     * cannot collapse into a single rising edge.
+     */
+    protected void tickNoteStartPulses() {
+        if(this.noteStartPulseTicksRemaining > 0) {
+            this.noteStartPulseTicksRemaining--;
+            if(this.noteStartPulseTicksRemaining == 0) {
+                this.setPower(0);
+            }
+            return;
+        }
+
+        Byte velocity = this.pendingNoteStartVelocities.poll();
+        if(velocity != null) {
+            this.setPower(this.velocityToPower(velocity));
+            this.noteStartPulseTicksRemaining = Math.max(1, this.holdTicks.intValue());
+        } else if(this.isPowered()) {
+            this.setPower(0);
         }
     }
 
@@ -213,6 +248,11 @@ public abstract class AConfigurableMidiPowerSourceTile extends AConfigurableMidi
     }
     
     public void onNoteOn(@Nullable Byte channel, @Nonnull Byte note, @Nonnull Byte velocity, @Nullable Byte instrumentId, Long noteTime) {
+        if(!this.triggerHeld) {
+            this.pendingNoteStartVelocities.add(velocity);
+            return;
+        }
+
         Integer noteId = this.getUniqueNoteInt(getNoteGroupKey(channel, instrumentId), note);
         this.heldNotes.put(noteId, Instant.now().toEpochMilli());
         this.heldVelocities.put(noteId, velocity);
